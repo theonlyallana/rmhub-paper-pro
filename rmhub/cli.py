@@ -11,8 +11,8 @@
   rmhub practice --mistakes            (fresh problems on what you got wrong before)
   rmhub mark                           (mark your working step by step, and log the mistakes)
   rmhub mistakes [NAME] [--upload]     (everything you still get wrong, or one deck's)
-  rmhub backup [--dest DIR] [--if-connected] [--full]
-  rmhub auto [on|off]                  (back up whenever the tablet is plugged in; alone, shows the last backup)
+  rmhub backup [--dest DIR] [--if-connected | --on-connect] [--full]
+  rmhub auto [on|off]                  (back up each time the tablet connects; alone, shows the last backup)
   rmhub restore "Folder/Name"          (put a backed-up document on the tablet as a new copy)
   rmhub restore-point [--out DIR]      (one checked file that can rebuild the whole tablet)
   Only with developer mode on:
@@ -41,6 +41,7 @@ import sys
 import tempfile
 from datetime import date, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from . import ai, auto, explain, grading, inbox, learn, marks, notebook, pages, planner, practice, restorepoint, rmdoc, scheduler, tablet, word
 from .backup import Backup, safe_name, walk
@@ -547,15 +548,38 @@ def cmd_backup(a) -> None:
         raise SystemExit(1)
 
 
+def backup_on_connect(a) -> None:
+    def backup() -> bool:
+        try:
+            with auto.tablet_lock(home() / "tablet.lock", wait=0):
+                cmd_backup(a)
+        except (NotConnected, auto.Busy):
+            return False
+        except USBError:  # it went to sleep halfway; what was copied is kept, so the next try is shorter
+            return False
+        except SystemExit:  # some notes could not be saved: because of the notes, or because the tablet went to sleep?
+            try:
+                USBTablet(a.url).list()
+            except USBError:
+                return False
+        return True
+
+    auto.on_connect(urlsplit(a.url).hostname, backup, lambda: history().record(
+        error=f"the tablet was plugged in but did not answer for {auto.ANSWER_WAIT // 60} minutes. Wake it, check that "
+              "Settings > Storage > USB web interface is on, then unplug it and plug it in again"))
+
+
 def cmd_auto(a) -> None:
     if a.state == "on":
         auto.turn_on(a.dest)
-        print(f"Automatic backup is on. It looks for the tablet every {auto.MINUTES} minutes while you are signed in to Windows.")
+        print("Automatic backup is on. It runs each time the tablet connects, while you are signed in to Windows.")
     elif a.state == "off":
         auto.turn_off()
         print("Automatic backup is off")
     else:
-        print(f"Automatic backup is {'on' if auto.is_on() else 'off'}")
+        print({"connection": "Automatic backup is on. It runs each time the tablet connects.",
+               "timer": "Automatic backup is on, but still with the old timer, every 10 minutes. To back up when the tablet connects, run: rmhub auto on",
+               }.get(auto.kind(), "Automatic backup is off"))
         print("\n".join(history().lines()))
 
 
@@ -809,6 +833,7 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("backup", help="copy every document on the tablet to this PC")
     s.add_argument("--dest", help="backup folder (default: RMHUB_BACKUP_DIR, else ~/.rmhub/backup)")
     s.add_argument("--if-connected", action="store_true", help="do nothing if the tablet is unplugged (for schedules)")
+    s.add_argument("--on-connect", action="store_true", help="wait for the tablet, back up once, then wait until it is unplugged (used by rmhub auto)")
     s.add_argument("--full", action="store_true", help="download everything again, not only what changed")
     s.set_defaults(fn=cmd_backup)
 
@@ -830,7 +855,7 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--notebook", action="store_true", help="answer as an editable notebook instead of a PDF")
     s.add_argument("--no-upload", action="store_true", help="only save the PDF on this PC"); s.set_defaults(fn=cmd_make)
 
-    s = sub.add_parser("auto", help="back up by itself whenever the tablet is plugged in (Windows)")
+    s = sub.add_parser("auto", help="back up by itself each time the tablet connects (Windows)")
     s.add_argument("state", nargs="?", choices=("on", "off")); s.add_argument("--dest", help="backup folder, if not the default")
     s.set_defaults(fn=cmd_auto)
 
@@ -863,6 +888,9 @@ def main(argv: list[str] | None = None) -> None:
                 a.fn(a)
             except auto.Busy as e:
                 raise SystemExit(f"error: {e}")
+            return
+        if getattr(a, "on_connect", False):
+            backup_on_connect(a)
             return
         scheduled = getattr(a, "if_connected", False)
         try:

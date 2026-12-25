@@ -17,7 +17,7 @@ One reMarkable Paper Pro (software build 20261028104944), one Windows PC with Py
 | | |
 | --- | --- |
 | Works on that tablet | backup, restore, restore point, full restore after a wipe, moving and renaming, flashcard reviews marked by pen, AI Inbox, sending Word files, editable notebooks, year planner, explainers of handwritten notes |
-| Only tested with a simulated tablet or a stand-in AI | `auto`, `practice`, `mark`, `cards`, `sync --ai`, `mistakes`, `make`, `trash`, `undo`, and the connections that use an API key |
+| Only tested with a simulated tablet or a stand-in AI | `auto` starting when the tablet connects, `practice`, `mark`, `cards`, `sync --ai`, `mistakes`, `make`, `trash`, `undo`, and the connections that use an API key |
 
 It relies on parts of the tablet that reMarkable can change in any update.
 
@@ -132,12 +132,12 @@ rmhub backup --dest "D:\reMarkable backup"     # or anywhere else, e.g. a folder
 ### Keep the PC copy current by itself (Windows)
 
 ```
-rmhub auto on        # every 10 minutes, back up if the tablet is plugged in and awake
+rmhub auto on        # back up each time the tablet connects
 rmhub auto           # is it on, when did it last run, what changed
 rmhub auto off
 ```
 
-It covers every note, however old, unlike reMarkable's own sync, which without Connect stops for notes not opened in 50 days. It runs without a window, on battery too, while you are signed in to Windows. Run `rmhub auto on` again if you move the rmhub folder.
+It covers every note, however old, unlike reMarkable's own sync, which without Connect stops for notes not opened in 50 days. It starts when Windows reports a new network connection, which is how the tablet appears over USB, and ignores every other network. If the tablet is asleep or locked, it keeps trying quietly for 10 minutes. It runs without a window, on battery too, while you are signed in to Windows. Run `rmhub auto on` again if you move the rmhub folder.
 
 Open `Library.html` in the backup folder to browse all your notes, newest first.
 

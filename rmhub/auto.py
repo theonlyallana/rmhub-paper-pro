@@ -1,9 +1,14 @@
-"""Automatic backup on Windows: a scheduled task that backs up whenever the tablet is plugged in."""
+"""Automatic backup on Windows: a scheduled task that runs each time the tablet connects.
+
+By USB the tablet is a small network of its own, and Windows notes every network that connects in an event log.
+The task starts on that note. It ends at once, without a trace, if the network is not the tablet's.
+"""
 
 from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -16,7 +21,10 @@ from xml.sax.saxutils import escape
 from .deck import write_atomic
 
 TASK = "rmhub backup"
-MINUTES = 10
+CONNECTED = """<QueryList><Query Id="0" Path="Microsoft-Windows-NetworkProfile/Operational"><Select Path="Microsoft-Windows-NetworkProfile/Operational">\
+*[System[Provider[@Name='Microsoft-Windows-NetworkProfile'] and EventID=10000]]</Select></Query></QueryList>"""
+ADDRESS_WAIT = 60    # seconds for the PC to get its address on the tablet's network
+ANSWER_WAIT = 600    # seconds to keep trying a tablet that is asleep or locked
 
 
 class Busy(RuntimeError):
@@ -114,21 +122,55 @@ class History:
         return out
 
 
-def task_xml(python: Path, args: str, user: str, start: datetime) -> str:
-    """Every few minutes, on battery too, with no window, and only while the user is signed in."""
+def connected(host: str) -> bool:
+    """Is this PC on the tablet's own network? Sends nothing: it only asks which address the PC would use."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect((host, 80))
+            return s.getsockname()[0].rpartition(".")[0] == host.rpartition(".")[0]
+        except OSError:
+            return False
+
+
+def on_connect(host: str, backup, give_up, sleep=time.sleep, clock=time.monotonic) -> None:
+    """Back up once for this connection. backup() is False if the tablet did not answer yet.
+
+    Then stay, doing nothing, until the tablet is unplugged. Windows starts no second copy of the task
+    meanwhile, so another network that connects does not cause another backup.
+    """
+    end = clock() + ADDRESS_WAIT
+    while not connected(host):
+        if clock() >= end:
+            return  # some other network
+        sleep(3)
+    end = clock() + ANSWER_WAIT
+    while not backup():
+        if clock() >= end:
+            give_up()
+            break
+        sleep(20)
+        if not connected(host):
+            return
+    while connected(host):
+        sleep(2)
+
+
+def task_xml(python: Path, args: str, user: str) -> str:
+    """When a network connects or the user signs in, on battery too, with no window. No administrator rights needed."""
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
     <Description>Copies changed notes from the reMarkable tablet to this PC when it is plugged in. Turn off with: rmhub auto off</Description>
   </RegistrationInfo>
   <Triggers>
-    <TimeTrigger>
-      <Repetition>
-        <Interval>PT{MINUTES}M</Interval>
-      </Repetition>
-      <StartBoundary>{start:%Y-%m-%dT%H:%M:%S}</StartBoundary>
+    <EventTrigger>
       <Enabled>true</Enabled>
-    </TimeTrigger>
+      <Subscription>{escape(CONNECTED)}</Subscription>
+    </EventTrigger>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>{escape(user)}</UserId>
+    </LogonTrigger>
   </Triggers>
   <Principals>
     <Principal id="Author">
@@ -141,8 +183,7 @@ def task_xml(python: Path, args: str, user: str, start: datetime) -> str:
     <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
-    <StartWhenAvailable>true</StartWhenAvailable>
-    <ExecutionTimeLimit>PT2H</ExecutionTimeLimit>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
     <Enabled>true</Enabled>
   </Settings>
   <Actions Context="Author">
@@ -163,23 +204,32 @@ def _schtasks(*args: str) -> subprocess.CompletedProcess:
 
 def turn_on(dest: str | None) -> None:
     pythonw = Path(sys.executable).with_name("pythonw.exe")  # the Python without a window
-    args = "-m rmhub.cli backup --if-connected"
+    args = "-m rmhub.cli backup --on-connect"
     if dest:
         args += f' --dest "{Path(dest).resolve()}"'
     user = f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}".lstrip("\\")
     with tempfile.TemporaryDirectory() as d:
         xml = Path(d) / "task.xml"
-        xml.write_text(task_xml(pythonw, args, user, datetime.now()), encoding="utf-16")
+        xml.write_text(task_xml(pythonw, args, user), encoding="utf-16")
+        _schtasks("/End", "/TN", TASK)  # one that is waiting for the tablet to be unplugged
         r = _schtasks("/Create", "/F", "/TN", TASK, "/XML", str(xml))
     if r.returncode:
         raise SystemExit(f"error: Windows did not accept the task: {(r.stderr or r.stdout).strip()}")
+    _schtasks("/Run", "/TN", TASK)  # the tablet may be plugged in already
 
 
 def turn_off() -> None:
+    _schtasks("/End", "/TN", TASK)
     r = _schtasks("/Delete", "/F", "/TN", TASK)
     if r.returncode and is_on():
         raise SystemExit(f"error: {(r.stderr or r.stdout).strip()}")
 
 
+def kind() -> str | None:
+    """"connection", "timer" for the task of an rmhub before 0.14, or None if automatic backup is off."""
+    r = _schtasks("/Query", "/TN", TASK, "/XML")
+    return None if r.returncode else "connection" if "<EventTrigger" in r.stdout.replace("\0", "") else "timer"
+
+
 def is_on() -> bool:
-    return _schtasks("/Query", "/TN", TASK).returncode == 0
+    return kind() is not None
