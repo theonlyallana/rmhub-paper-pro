@@ -1,0 +1,11 @@
+front,back,tags
+What does Kepler's first law state?,Each planet moves in an ellipse with the Sun at one focus.,kepler
+What does Kepler's second law state?,A line from the Sun to a planet sweeps out equal areas in equal times (faster near perihelion).,kepler
+"Kepler's third law: how are period T and semi-major axis a related?","T² ∝ a³. For orbits around one body, T = 2π√(a³/μ).",kepler
+What is the standard gravitational parameter μ for Earth?,"μ ≈ 3.986 × 10¹⁴ m³/s² (μ = GM).",constants
+Write the vis-viva equation.,"v² = μ(2/r − 1/a), linking speed v at radius r to the orbit's semi-major axis a.",equations
+What is escape velocity from radius r?,"v_esc = √(2μ/r), which is √2 times the circular orbit speed at that radius.",equations
+What is a Hohmann transfer?,The two-burn transfer between coplanar circular orbits using an ellipse tangent to both; the most fuel-efficient two-impulse option in most cases.,manoeuvres
+Define the periapsis and apoapsis of an orbit.,"Periapsis is the closest point to the central body, apoapsis the farthest.",terms
+What is a geostationary orbit?,"A circular, equatorial orbit with a period of one sidereal day (~23 h 56 min), radius ≈ 42,164 km, so it stays over one point on the equator.",orbits
+What does the Tsiolkovsky rocket equation give?,"The achievable Δv = vₑ ln(m₀/m_f), from exhaust velocity and the initial-to-final mass ratio.",equations
