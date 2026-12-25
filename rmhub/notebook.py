@@ -24,6 +24,7 @@ from rmscene.scene_stream import (AuthorIdsBlock, MigrationInfoBlock, PageInfoBl
 from rmscene.tagged_block_common import CrdtId, LwwValue
 
 from .pages import parse
+from .text import plain
 
 LINES_PER_PAGE = 34   # about one screen; a longer page still works, the tablet scrolls it
 CHARS_PER_LINE = 58
@@ -33,7 +34,7 @@ Line = tuple[Style, str]
 
 def _plain(text: str) -> str:
     """Drop Markdown emphasis the tablet's typed text cannot show inside a line."""
-    text = re.sub(r"`([^`]+)`", r"\1", text)
+    text = re.sub(r"`([^`]+)`", r"\1", plain(text))
     text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
     return re.sub(r"(?<![\w*])\*(?![\s*])([^*]+?)(?<!\s)\*(?![\w*])", r"\1", text).strip()
 
@@ -45,6 +46,8 @@ def _lines(block: tuple) -> list[Line]:
     if kind == "para":
         whole_bold = re.fullmatch(r"\*\*[^*]+\*\*", block[1])
         return [(Style.BOLD if whole_bold else Style.PLAIN, _plain(block[1])), (Style.PLAIN, "")]
+    if kind == "math":
+        return [(Style.PLAIN, plain(f"$${block[1]}$$")), (Style.PLAIN, "")]
     if kind == "bullet":
         return [(Style.BULLET2 if block[1] else Style.BULLET, _plain(block[2]))]
     if kind == "task":

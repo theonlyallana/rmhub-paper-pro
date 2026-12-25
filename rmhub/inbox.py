@@ -15,6 +15,7 @@ from . import ai
 from .backup import safe_name
 from .deck import Deck, write_atomic
 from .notebook import write_notebook
+from .text import MATHS
 from .pages import PageImage, write_pdf, written_pages
 from .usb import USBError, USBTablet
 
@@ -29,7 +30,9 @@ Reply with one JSON object and nothing else:
 
 If flashcards are asked for, put them in "cards" as {"front": "...", "back": "...", "tags": ["..."]} with one fact per card, front under 120 characters and back under 300, and leave "body" empty. Otherwise leave "cards" empty.
 
-"body" may use only headings, paragraphs, **bold**, bullet and numbered lists, "- [ ]" checkboxes, pipe tables of up to 4 columns, and fenced code. Do not repeat the title. Write maths in plain Unicode, not LaTeX. For a worksheet, put [space:6] on its own line where six ruled lines are needed to write on, and [page] on its own line before the answers."""
+"body" may use only headings, paragraphs, **bold**, bullet and numbered lists, "- [ ]" checkboxes, pipe tables of up to 4 columns, and fenced code. Do not repeat the title. For a worksheet, put [space:6] on its own line where six ruled lines are needed to write on, and [page] on its own line before the answers.
+
+""" + MATHS
 
 
 @dataclass

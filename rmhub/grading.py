@@ -18,6 +18,7 @@ from PIL import Image, ImageChops
 from . import ai
 from . import layout as L
 from .deck import Card, write_atomic
+from .text import MATHS
 from .marks import INK_DELTA, find_page, page_tag
 
 BATCH = 8            # answers per request
@@ -38,7 +39,9 @@ Verdicts:
 Reply with one JSON object and nothing else, with one entry for every picture:
 {"answers": [{"picture": 1, "read": "what the student wrote", "verdict": "correct", "missing": ["key point that is missing or wrong"], "feedback": "one short sentence to the student"}]}
 
-Write maths in plain Unicode, not LaTeX, and use no Markdown. Leave "missing" empty for a correct answer."""
+Use no Markdown. Leave "missing" empty for a correct answer.
+
+""" + MATHS
 
 
 @dataclass

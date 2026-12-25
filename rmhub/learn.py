@@ -6,6 +6,7 @@ from . import ai
 from .backup import safe_name
 from .deck import Card
 from .pages import PageImage
+from .text import MATHS
 
 MAX_PAGES = 12  # in one request
 
@@ -15,9 +16,11 @@ Write cards only about what the notes cover. Test understanding as well as recal
 
 If something in the notes is wrong, write the card with the correct answer and list the mistake in "check".
 
-Front under 200 characters, back under 400. Plain text with maths in Unicode, no LaTeX and no Markdown.
+Front under 200 characters, back under 400. No Markdown.
 Reply with one JSON object and nothing else:
-{"cards": [{"front": "...", "back": "...", "tags": ["..."]}], "check": ["page 2: what the notes say, and what is right"]}"""
+{"cards": [{"front": "...", "back": "...", "tags": ["..."]}], "check": ["page 2: what the notes say, and what is right"]}
+
+""" + MATHS
 
 
 class NoSuchNote(ValueError):

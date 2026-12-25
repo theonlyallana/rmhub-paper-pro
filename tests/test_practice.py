@@ -10,7 +10,7 @@ from rmhub import ai, cli, practice
 from test_inbox import Fake
 from test_learn import notes  # noqa: F401  (a backup with "Maths/Wave Motion")
 
-LONG = "A plate moves at U = 2 m/s over a film of thickness h = 1 mm with viscosity μ = 0.1 Pa·s. " * 5
+LONG = "A train of mass m = 200 t slows down from v = 30 m/s to a stop over s = 900 m of track. " * 5
 
 
 def problems(*retries):

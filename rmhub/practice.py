@@ -23,7 +23,9 @@ from . import layout as L
 from .deck import write_atomic
 from .grading import _has_writing, _line
 from .pages import INK_LEVEL, MIN_INK, PageImage
-from .render import GREY, RULE, LayoutError, _fit, _footer, black, fonts
+from .look import GREY, RULE, fonts
+from .render import LayoutError, _fit, _footer, black
+from .text import MATHS, plain
 
 LEVELS = {"easy": "a first exercise on the idea", "medium": "a typical exam or homework question", "hard": "a demanding question that combines ideas"}
 VERDICTS = {"correct": "Correct", "partly": "Partly right", "wrong": "Not right yet", "unreadable": "Could not be read"}
@@ -38,9 +40,11 @@ WRITE = """You write practice problems for a student who solves them by hand on 
 - If pictures are attached, they are the student's own notes. Stay within what the notes cover, use their notation, and do not copy an example from them.
 - If old mistakes are listed, write a fresh problem that tests the same point for each one that fits the topic, and put its id in "retries". Do not mention the mistake.
 
-A question is under 500 characters. Plain text with maths in Unicode, no LaTeX and no Markdown. No diagrams: describe any set-up in words.
+A question is under 500 characters. No Markdown. No diagrams: describe any set-up in words.
 Reply with one JSON object and nothing else:
-{"title": "2 to 5 words", "problems": [{"question": "...", "skill": "what it tests, in 2 to 6 words", "steps": ["one step of the solution"], "answer": "final result", "retries": null}]}"""
+{"title": "2 to 5 words", "problems": [{"question": "...", "skill": "what it tests, in 2 to 6 words", "steps": ["one step of the solution"], "answer": "final result", "retries": null}]}
+
+""" + MATHS
 
 MARK = """You mark a student's handwritten working, step by step. For each problem you get the question, a prepared solution and pictures of the student's pages in order.
 
@@ -51,10 +55,12 @@ MARK = """You mark a student's handwritten working, step by step. For each probl
 
 Verdicts: "correct" (method and result right), "partly" (right method, with a slip or an unfinished end), "wrong" (the method or the main idea is wrong), "unreadable".
 
-Plain text with maths in Unicode, no LaTeX and no Markdown. Speak to the student as "you".
+No Markdown. Speak to the student as "you".
 Reply with one JSON object and nothing else, with one entry for every problem:
 {"problems": [{"problem": 1, "verdict": "partly", "steps": [{"wrote": "the student's step", "mark": "right", "note": ""}], "first_error": "the first wrong line and why it is wrong", "lesson": "the point to remember, in one sentence", "feedback": "one or two short sentences", "solution_error": ""}]}
-"mark" is "right", "wrong", "follows" or "unclear". Leave "first_error" and "lesson" empty for a correct answer."""
+"mark" is "right", "wrong", "follows" or "unclear". Leave "first_error" and "lesson" empty for a correct answer.
+
+""" + MATHS
 
 
 @dataclass
@@ -157,7 +163,7 @@ def write_problems(provider: ai.Provider, topic: str, n: int, level: str, notes:
         if not isinstance(p, dict):
             continue
         question, answer, steps = str(p.get("question") or "").strip(), _line(p.get("answer")), _strings(p.get("steps"))
-        if question and answer and steps and len(question) <= MAX_QUESTION:
+        if question and answer and steps and len(plain(question)) <= MAX_QUESTION:
             out.append(Problem(question, _line(p.get("skill")), steps, answer, p.get("retries") if p.get("retries") in ids else None))
     if not out:
         raise ai.AIError(f"{provider.name} returned no usable problems")

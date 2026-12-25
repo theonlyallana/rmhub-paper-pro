@@ -13,35 +13,16 @@ import uuid
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from xml.sax.saxutils import escape
 
-from reportlab.lib.colors import Color, black, white
+from reportlab.lib.colors import black
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Paragraph
 
 from . import layout as L
 from .deck import Card, Deck, write_atomic
-
-GREY = Color(0.45, 0.45, 0.45)
-RULE = Color(0.78, 0.78, 0.78)
-
-_FONT_DIR = Path(__file__).parent / "fonts"  # bundled, so maths and Greek print the same on every PC
-
-
-def fonts() -> tuple[str, str]:
-    """Register the body fonts once: RMHUB_FONT and RMHUB_FONT_BOLD if set, else the bundled DejaVu Sans."""
-    if "Body" not in pdfmetrics.getRegisteredFontNames():
-        custom = os.environ.get("RMHUB_FONT"), os.environ.get("RMHUB_FONT_BOLD")
-        reg, bold = custom if all(custom) else (_FONT_DIR / "DejaVuSans.ttf", _FONT_DIR / "DejaVuSans-Bold.ttf")
-        pdfmetrics.registerFont(TTFont("Body", str(reg)))
-        pdfmetrics.registerFont(TTFont("Body-Bold", str(bold)))
-        pdfmetrics.registerFont(TTFont("Mono", str(_FONT_DIR / "DejaVuSansMono.ttf")))
-        pdfmetrics.registerFontFamily("Body", normal="Body", bold="Body-Bold", italic="Body", boldItalic="Body-Bold")
-    return "Body", "Body-Bold"
-
+from .look import GREY, RULE, fonts
+from .text import Para, plain, with_maths
 
 HOW_TO = ("Tap buttons with your finger. The pen only writes.",
           "1. Write your answer on the question page, then tap Answer.",
@@ -65,15 +46,16 @@ def _fit(text: str, width: float, height: float, start: float, bold: bool = Fals
     """Largest font size >= MIN_BODY_PT at which text fits the box."""
     reg, bd = fonts()
     size = start
-    safe = escape(text).replace("\n", "<br/>")
-    while size >= L.MIN_BODY_PT:
+    safe = with_maths(text).replace("\n", "<br/>")
+    smallest = L.MIN_BODY_PT if safe.count("<img") == 0 else 13.0  # full-size fractions make lines tall
+    while size >= smallest:
         style = ParagraphStyle("p", fontName=bd if bold else reg, fontSize=size, leading=size * 1.3, textColor=color)
-        p = Paragraph(safe, style)
+        p = Para(safe, style)
         _, h = p.wrap(width, height)
         if h <= height:
             return p, size
         size -= 1
-    raise LayoutError(f"text does not fit at {L.MIN_BODY_PT} pt: {text[:60]!r}")
+    raise LayoutError(f"text does not fit at {smallest} pt: {text[:60]!r}")
 
 
 def _button(c: Canvas, x: float, label: str, dest: str, align_right: bool = False) -> None:
@@ -142,10 +124,10 @@ def render_review(deck: Deck, cards: list[Card], out_pdf: Path, today: date | No
         c.setFillColor(black)
         y = L.PAGE_H - L.TOP_BAND - 84
         for k in range(ip * per_index, min(n, (ip + 1) * per_index)):
-            label = f"{k + 1}.  {cards[k].front}".replace("\n", " ")
+            label = whole = f"{k + 1}.  {plain(cards[k].front)}".replace("\n", " ")
             while c.stringWidth(label, reg, 16) > width - 10 and len(label) > 4:
                 label = label[:-2]
-            if label != f"{k + 1}.  {cards[k].front}".replace("\n", " "):
+            if label != whole:
                 label = label.rstrip() + "…"
             c.setFont(reg, 16)
             c.drawString(L.MARGIN, y, label)

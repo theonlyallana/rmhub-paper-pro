@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
 
+from .text import plain
+
 SCHEMA_VERSION = 1
 MAX_FRONT = 240  # characters; longest card still fits one page at >= 16 pt
 MAX_BACK = 600
@@ -40,9 +42,9 @@ class Card:
             raise DeckError(f"card {self.id}: front is empty")
         if not isinstance(self.back, str) or not self.back.strip():
             raise DeckError(f"card {self.id}: back is empty")
-        if len(self.front) > MAX_FRONT:
+        if len(plain(self.front)) > MAX_FRONT:
             raise DeckError(f"card {self.id}: front longer than {MAX_FRONT} chars")
-        if len(self.back) > MAX_BACK:
+        if len(plain(self.back)) > MAX_BACK:
             raise DeckError(f"card {self.id}: back longer than {MAX_BACK} chars")
         if self.due:
             date.fromisoformat(self.due)

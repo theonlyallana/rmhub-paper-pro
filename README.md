@@ -16,7 +16,7 @@ One reMarkable Paper Pro (software build 20261028104944), one Windows PC with Py
 
 | | |
 | --- | --- |
-| Works on that tablet | backup, restore, restore point, full restore after a wipe, moving and renaming, flashcard reviews marked by pen, AI Inbox, sending Word files, editable notebooks, year planner |
+| Works on that tablet | backup, restore, restore point, full restore after a wipe, moving and renaming, flashcard reviews marked by pen, AI Inbox, sending Word files, editable notebooks, year planner, explainers of handwritten notes |
 | Only tested with a simulated tablet or a stand-in AI | `auto`, `practice`, `mark`, `cards`, `sync --ai`, `mistakes`, `make`, `trash`, `undo`, and the connections that use an API key |
 
 It relies on parts of the tablet that reMarkable can change in any update.
@@ -86,6 +86,21 @@ rmhub mistakes "Orbital mechanics" --upload        # the cards you last got wron
 ```
 
 Your own mark in a box always counts. If you wrote an answer but marked no box, the AI's grade is used: correct is Good, partly right is Hard, wrong is Again. Writing it can't read stays due. Only question pages you wrote on are sent.
+
+## Get one of your notes explained
+
+```
+rmhub explain "Wave Motion"                       # after writing the note, with the tablet plugged in
+rmhub explain "Wave Motion" --pages 2-3           # only part of it
+```
+
+rmhub fetches the latest copy of the note, sends its written pages to the AI, and puts a short PDF in the same folder on the tablet: the main idea, the key terms, a few diagrams, and anything in the note that looks wrong. Circle a word, or put a question mark beside it, to have it explained first. Nothing is made unless you run the command.
+
+The main equation gets special care: it is typeset large, each part has a colour and a number, and the same number marks that part in the picture, in the sentence that reads the equation aloud, and in the steps that build it up part by part. The numbers matter because the tablet shows colours dull. A short example with numbers follows where that helps.
+
+Maths is typeset from LaTeX on every page rmhub makes: explainers, answers, flashcards, practice and marking. Your own cards and Markdown files can use it too: `$x^2$` in a sentence, `$$\frac{a}{b}$$` on a line of its own.
+
+The AI only describes each diagram. rmhub draws it, working out curves, flows and vector fields from their formulas, and then shows the drawings to the AI once so it can correct them. That makes two requests per explainer. The explanation and the diagrams can still be wrong, so check anything that looks odd. PDFs are also kept in `explainers` in the rmhub folder.
 
 ## Work through problems by hand
 

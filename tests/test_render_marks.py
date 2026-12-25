@@ -168,7 +168,7 @@ def test_short_stroke_counts_but_stray_dot_does_not(tmp_path, review):
 
 def test_symbols_are_in_the_bundled_font():
     from reportlab.pdfbase import pdfmetrics
-    from rmhub.render import fonts
+    from rmhub.look import fonts
     for f in fonts():
         glyphs = pdfmetrics.getFont(f).face.charToGlyph
         assert all(ord(c) in glyphs for c in "∝₀₁ₑΔμ²√∫∂≈≤⇒→∇·×π°")

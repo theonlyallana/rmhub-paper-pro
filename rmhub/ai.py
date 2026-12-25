@@ -18,6 +18,7 @@ from typing import Protocol
 import requests
 
 from .deck import MAX_BACK, MAX_FRONT, Card, Deck, DeckError
+from .text import MATHS, plain, repair
 
 TIMEOUT = 600
 MAX_TOKENS = 16000  # includes the model's thinking, so a low limit cuts answers short
@@ -120,6 +121,7 @@ SYSTEM = (
     "You write excellent spaced-repetition flashcards. Each card tests ONE fact or idea. "
     "Fronts are clear questions; backs are short, correct answers (add one line of explanation only if it helps). "
     f"Front at most {MAX_FRONT // 2} characters, back at most {MAX_BACK // 2} characters. Plain text, no markdown. "
+    + MATHS + " "
     'Reply with JSON only: {"cards": [{"front": "...", "back": "...", "tags": ["..."]}]}'
 )
 
@@ -129,10 +131,15 @@ def extract_json(text: str) -> dict:
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         raise AIError("model reply contained no JSON object")
+    text = text[start:end + 1]
     try:
-        return json.loads(text[start:end + 1])
+        data = json.loads(text)
     except json.JSONDecodeError as e:
-        raise AIError(f"model reply was not valid JSON: {e}") from e
+        try:  # LaTeX with single backslashes, such as "\\sigma", is not valid JSON
+            data = json.loads(re.sub(r'\\(\\|["/bfnrt]|u[0-9a-fA-F]{4})|\\', lambda m: m[0] if m[1] else "\\\\", text))
+        except json.JSONDecodeError:
+            raise AIError(f"model reply was not valid JSON: {e}") from e
+    return repair(data)
 
 
 def generate_deck(provider: Provider, name: str, material: str, n: int = 20) -> Deck:
@@ -151,7 +158,7 @@ def deck_from_cards(raw: object, name: str, source: str) -> Deck:
         if not isinstance(item, dict):
             continue
         front, back = str(item.get("front", "")).strip(), str(item.get("back", "")).strip()
-        if not front or not back or len(front) > MAX_FRONT or len(back) > MAX_BACK:
+        if not front or not back or len(plain(front)) > MAX_FRONT or len(plain(back)) > MAX_BACK:
             continue  # drop unusable cards rather than fail the whole deck
         tags = [str(t) for t in item.get("tags", []) if isinstance(t, (str, int))][:5]
         cards.append(Card(front=front, back=back, tags=tags))

@@ -42,10 +42,11 @@ import tempfile
 from datetime import date, datetime
 from pathlib import Path
 
-from . import ai, auto, grading, inbox, learn, marks, notebook, pages, planner, practice, restorepoint, rmdoc, scheduler, tablet, word
+from . import ai, auto, explain, grading, inbox, learn, marks, notebook, pages, planner, practice, restorepoint, rmdoc, scheduler, tablet, word
 from .backup import Backup, safe_name, walk
 from .deck import Deck, DeckError, write_atomic
 from .render import render_review
+from .text import plain
 from .usb import DEFAULT_URL, NotConnected, USBError, USBTablet
 
 
@@ -117,11 +118,11 @@ def cmd_cards(a) -> None:
         deck.save(deck_path(name))
     print(f"Added {len(cards)} cards to {name!r}, now {len(deck.cards)}")
     for c in cards:
-        print(f"  {c.front}")
+        print(f"  {plain(c.front)}")
     if check:
         print("Worth checking in your notes:")
         for c in check:
-            print(f"  {c}")
+            print(f"  {plain(c)}")
     if a.upload and cards:
         a.name, a.limit = name, 30
         with auto.tablet_lock(home() / "tablet.lock", wait=900):
@@ -238,7 +239,7 @@ def apply_marks(name: str, reviews: list[tuple[Path, Path]], today: date, provid
             scheduler.apply_grade(deck.card(r.card_id), r.grade, today)
         else:
             where = f" (boxes are on page {r.page + 1})" if r.page is not None else ""
-            print(f"  {r.status}, stays due{where}: {deck.card(r.card_id).front[:60]}")
+            print(f"  {r.status}, stays due{where}: {plain(deck.card(r.card_id).front)[:60]}")
     print(f"{len(best)} cards: " + ", ".join(f"{v} {k}" for k, v in counts.items() if v))
     counts["feedback"] = grading.feedback_page(verdicts, {c.id: c for c in deck.cards}, own) if verdicts else ""
     if not own and not by_ai:
@@ -336,6 +337,58 @@ def written_pages_of(note: str, dest: str | None, which: str | None) -> tuple[st
         raise ValueError(f"{path!r} has {len(written)} written pages; do at most {learn.MAX_PAGES} at a time, "
                          f"e.g. --pages {written[0].number}-{written[learn.MAX_PAGES - 1].number}")
     return path, written
+
+
+def cmd_explain(a) -> None:
+    b, tab, folder = Backup(backup_dir(a.dest)), None, None
+    if not a.no_upload:
+        tab = USBTablet(a.url)
+        print("Getting the latest copy of your notes...", flush=True)
+        try:
+            with auto.tablet_lock(home() / "tablet.lock", wait=900):
+                failed = b.run(tab).failed
+        except NotConnected:
+            tab, failed = None, {}
+            print("Tablet not connected, so this uses your last backup")
+    try:
+        path, written = written_pages_of(a.note, a.dest, a.pages)
+    except ValueError as e:
+        raise SystemExit(f"error: {e}")
+    where, _, name = path.rpartition("/")
+    if tab:
+        doc_id = next(i for i, e in b.index.items() if e["path"] == path and not e.get("deleted"))
+        folder = next((f for f in b.folders if folder_path(b.folders, f) == where), None)
+        if any(label.rpartition("/")[2] == name for label in failed):
+            print(f"The latest copy of {name!r} could not be read, so this uses the one saved {b.index[doc_id]['saved']}")
+    provider = ai.get_provider(a.provider)
+    print(f"Asking {a.provider} to read {len(written)} pages of {path!r}. This can take a few minutes...", flush=True)
+    ex = explain.write(provider, f"{name}, explained", written)
+    if drawn := len(ex.figures()):
+        print(f"Checking {drawn} pictures and equations...", flush=True)
+        explain.check_figures(provider, ex)
+    n, base = 2, home() / "explainers" / f"{safe_name(name)} - explained.pdf"
+    out = base
+    while out.exists():
+        out, n = base.with_name(f"{base.stem} {n}.pdf"), n + 1
+    explain.render(ex, out)
+    for why in ex.dropped:
+        print(f"  Left out: {plain(why)}")
+    for c in ex.check:
+        print(f"  Check in your note: {plain(c)}")
+    print(f"Saved {out}")
+    if tab:
+        with auto.tablet_lock(home() / "tablet.lock", wait=900):
+            tab.upload(out, folder)
+        print(f"Sent {out.stem!r} to the tablet, " + (f"in {where}" if folder else "in the top folder"))
+
+
+def folder_path(folders: dict, folder_id: str) -> str:
+    """A tablet folder's path as the backup names it."""
+    parts = []
+    while folder_id in folders and len(parts) < 50:
+        parts.insert(0, safe_name(folders[folder_id]["name"]))
+        folder_id = folders[folder_id]["parent"]
+    return "/".join(parts)
 
 
 def cmd_practice(a) -> None:
@@ -720,6 +773,11 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--deck", help="deck to add to (default: the note's name)"); s.add_argument("--dest", help="backup folder, if not the default")
     s.add_argument("--upload", action="store_true", help="send the review to the tablet too")
     s.add_argument("--provider", default=os.environ.get("RMHUB_PROVIDER", "claude")); s.set_defaults(fn=cmd_cards)
+    s = sub.add_parser("explain", help="a short explainer, with diagrams, for one of your own handwritten notes")
+    s.add_argument("note", help='name or path of the note, e.g. "Wave Motion"'); s.add_argument("--pages", help="e.g. 3 or 1-4")
+    s.add_argument("--no-upload", action="store_true", help="use the last backup and only save the PDF on this PC")
+    s.add_argument("--dest", help="backup folder, if not the default")
+    s.add_argument("--provider", default=os.environ.get("RMHUB_PROVIDER", "claude")); s.set_defaults(fn=cmd_explain)
     s = sub.add_parser("import-csv"); s.add_argument("name"); s.add_argument("file"); s.set_defaults(fn=cmd_import_csv)
     s = sub.add_parser("export-csv"); s.add_argument("name"); s.set_defaults(fn=cmd_export_csv)
     s = sub.add_parser("list"); s.set_defaults(fn=cmd_list)

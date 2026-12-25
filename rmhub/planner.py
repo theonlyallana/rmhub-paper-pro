@@ -11,7 +11,7 @@ from reportlab.lib.colors import black
 from reportlab.pdfgen.canvas import Canvas
 
 from . import layout as L
-from .render import GREY, RULE, fonts
+from .look import GREY, RULE, fonts
 
 LEFT, RIGHT, TOP = L.MARGIN, L.PAGE_W - L.MARGIN, L.PAGE_H - L.MARGIN
 W = RIGHT - LEFT

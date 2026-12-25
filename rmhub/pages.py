@@ -1,7 +1,7 @@
 """Turn AI answers into Paper Pro pages, and tablet pages into pictures an AI can read.
 
 write_pdf understands a small, predictable subset of Markdown (headings, paragraphs, lists,
-checkboxes, tables, code) plus two commands on lines of their own:
+checkboxes, tables, code, and equations as $$LaTeX$$ on a line of their own) plus two commands on lines of their own:
   [space:6]   six ruled lines to write on
   [page]      start a new page
 """
@@ -18,11 +18,13 @@ from xml.sax.saxutils import escape
 import pymupdf
 from reportlab.lib.colors import Color, black
 from reportlab.lib.styles import ParagraphStyle
-from reportlab.platypus import (Flowable, HRFlowable, PageBreak, Paragraph, Preformatted, SimpleDocTemplate,
+from reportlab.platypus import (Flowable, HRFlowable, PageBreak, Preformatted, SimpleDocTemplate,
                                 Spacer, Table, TableStyle)
 
 from . import layout as L
-from .render import GREY, RULE, fonts
+from .equations import Equation, EquationError
+from .look import GREY, RULE, fonts
+from .text import Para, plain, with_maths
 
 BODY = 14.0
 WIDTH = L.PAGE_W - 2 * L.MARGIN
@@ -46,7 +48,7 @@ class _Rules(Flowable):
             self.canv.line(0, i * 30 + 2, self.width, i * 30 + 2)
 
 
-class _Task(Paragraph):
+class _Task(Para):
     """A list item with an empty (or crossed) box to tick with the pen."""
     done = False
 
@@ -61,11 +63,17 @@ class _Task(Paragraph):
             c.line(x + 3, y + s - 3, x + s - 3, y + 3)
 
 
-def _inline(text: str) -> str:
+def _markup(text: str) -> str:
     s = escape(text.strip())
     s = re.sub(r"`([^`]+)`", r'<font backColor="#eeeeee">\1</font>', s)
     s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
+    s = re.sub(r"_\{([^{}]+)\}", r'<sub rise="3" size="10">\1</sub>', s)
+    s = re.sub(r"\^\{([^{}]+)\}", r'<super rise="5" size="10">\1</super>', s)
     return re.sub(r"(?<![\w*])\*(?![\s*])([^*]+?)(?<!\s)\*(?![\w*])", r"<u>\1</u>", s)
+
+
+def _inline(text: str) -> str:
+    return with_maths(text, _markup)
 
 
 def _styles():
@@ -81,11 +89,12 @@ def _styles():
 
 _ITEM = re.compile(r"^(\s*)(?:([-*+])|(\d+)[.)])\s+(?:\[([ xX])\]\s+)?(.*)$")
 _COMMAND = re.compile(r"^\[(space|page)(?::(\d+))?\]$")
-_BLOCK = re.compile(r"^(#{1,6}\s|```|\||\s*([-*+]|\d+[.)])\s|\[(space|page)|(-{3,}|\*{3,})\s*$)")
+_MATH = re.compile(r"^\$\$(.+)\$\$$")
+_BLOCK = re.compile(r"^(#{1,6}\s|```|\$\$|\||\s*([-*+]|\d+[.)])\s|\[(space|page)|(-{3,}|\*{3,})\s*$)")
 
 
 def _cells(rows: list[str]) -> list[list[str]]:
-    cells = [[c.strip() for c in re.split(r"(?<!\\)\|", r.strip().strip("|"))] for r in rows]
+    cells = [[c.strip() for c in re.split(r"(?<!\\)\|(?=(?:[^$]*\$[^$]*\$)*[^$]*$)", r.strip().strip("|"))] for r in rows]
     cells = [r for i, r in enumerate(cells) if not (i == 1 and all(re.fullmatch(r":?-+:?", c) for c in r))]
     n = max(map(len, cells))
     return [r + [""] * (n - len(r)) for r in cells]
@@ -93,7 +102,7 @@ def _cells(rows: list[str]) -> list[list[str]]:
 
 def parse(md: str) -> list[tuple]:
     """Markdown as a list of blocks, shared by the PDF and notebook writers:
-    ("heading", level, text)  ("para", text)  ("code", text)  ("table", rows)  ("space", lines)  ("rule",)  ("page",)
+    ("heading", level, text)  ("para", text)  ("code", text)  ("table", rows)  ("space", lines)  ("rule",)  ("page",)  ("math", latex)
     ("bullet", depth, text)   ("number", depth, text, n)   ("task", depth, text, done)
     """
     out: list[tuple] = []
@@ -111,6 +120,8 @@ def parse(md: str) -> list[tuple]:
                 code.append(lines[i]); i += 1
             i += 1
             out.append(("code", "\n".join(code)))
+        elif m := _MATH.match(s):
+            out.append(("math", m[1].strip()))
         elif m := _COMMAND.match(s):
             out.append(("page",) if m[1] == "page" else ("space", max(1, min(int(m[2] or 6), 18))))
         elif m := re.match(r"^(#{1,6})\s+(.*)$", s):
@@ -140,13 +151,13 @@ def parse(md: str) -> list[tuple]:
 
 def _table(rows: list[list[str]], st) -> Table:
     longest = [max(6, *(min(len(r[k]), 40) for r in rows)) for k in range(len(rows[0]))]
-    data = [[Paragraph(_inline(f"**{c}**" if i == 0 and c else c), st["cell"]) for c in r] for i, r in enumerate(rows)]
+    data = [[Para(_inline(f"**{c}**" if i == 0 and c else c), st["cell"]) for c in r] for i, r in enumerate(rows)]
     return Table(data, colWidths=[WIDTH * w / sum(longest) for w in longest], repeatRows=1, spaceBefore=4, spaceAfter=12,
                  style=TableStyle([("GRID", (0, 0), (-1, -1), 0.7, GREY), ("BACKGROUND", (0, 0), (-1, 0), SHADE),
                                    ("VALIGN", (0, 0), (-1, -1), "TOP")]))
 
 
-def _item(block: tuple, st) -> Paragraph:
+def _item(block: tuple, st) -> Para:
     kind, depth, text = block[:3]
     indent = 24 + 20 * depth
     style = ParagraphStyle("li", parent=st["p"], leftIndent=indent, bulletIndent=indent - 20, spaceAfter=5,
@@ -155,21 +166,37 @@ def _item(block: tuple, st) -> Paragraph:
         p = _Task(_inline(text), style)
         p.done = block[3]
         return p
-    return Paragraph(_inline(text), style, bulletText="•" if kind == "bullet" else f"{block[3]}.")
+    return Para(_inline(text), style, bulletText="•" if kind == "bullet" else f"{block[3]}.")
+
+
+def _math(tex: str, st) -> Flowable:
+    try:
+        return Equation(tex, WIDTH, size=20)
+    except EquationError:  # better the LaTeX than nothing
+        return Preformatted(tex, st["code"], maxLineLength=64)
 
 
 def _flow(md: str) -> list[Flowable]:
     st = _styles()
     make = {
-        "heading": lambda b: Paragraph(_inline(b[2]), st[f"h{min(b[1], 3)}"]),
-        "para": lambda b: Paragraph(_inline(b[1]), st["p"]),
+        "heading": lambda b: Para(_inline(b[2]), st[f"h{min(b[1], 3)}"]),
+        "para": lambda b: Para(_inline(b[1]), st["p"]),
         "code": lambda b: Preformatted(b[1], st["code"], maxLineLength=64),
         "table": lambda b: _table(b[1], st),
+        "math": lambda b: _math(b[1], st),
         "space": lambda b: _Rules(b[1]),
         "rule": lambda b: HRFlowable(width="100%", color=RULE, spaceBefore=6, spaceAfter=10),
         "page": lambda b: PageBreak(),
     }
     return [make.get(b[0], lambda b: _item(b, st))(b) for b in parse(md)]
+
+
+def page_footer(title: str):
+    def footer(c, doc):
+        c.setFont(fonts()[0], 8)
+        c.setFillColor(GREY)
+        c.drawString(L.MARGIN, 12, f"{plain(title)[:70]} · {doc.page}")
+    return footer
 
 
 def write_pdf(title: str, markdown: str, out: Path) -> Path:
@@ -178,14 +205,10 @@ def write_pdf(title: str, markdown: str, out: Path) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".part")
 
-    def footer(c, doc):
-        c.setFont(fonts()[0], 8)
-        c.setFillColor(GREY)
-        c.drawString(L.MARGIN, 12, f"{title[:70]} · {doc.page}")
-
+    footer = page_footer(title)
     try:
-        flow = [Paragraph(_inline(title), _styles()["h1"])] + (_flow(markdown) or [Spacer(1, 1)])
-        SimpleDocTemplate(str(tmp), pagesize=(L.PAGE_W, L.PAGE_H), title=title, author="rmhub", leftMargin=L.MARGIN - 6,
+        flow = [Para(_inline(title), _styles()["h1"])] + (_flow(markdown) or [Spacer(1, 1)])
+        SimpleDocTemplate(str(tmp), pagesize=(L.PAGE_W, L.PAGE_H), title=plain(title), author="rmhub", leftMargin=L.MARGIN - 6,
                           rightMargin=L.MARGIN - 6, topMargin=L.MARGIN, bottomMargin=L.MARGIN,
                           ).build(flow, onFirstPage=footer, onLaterPages=footer)
         os.replace(tmp, out)
